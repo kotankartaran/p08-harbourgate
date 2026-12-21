@@ -1,0 +1,12 @@
+{
+  "service_name": "p08-app",
+  "region": "ap-southeast-2",
+  "bucket": "p08-config-kotankartaran",
+  "app_prefix": "app/",
+  "snapshot_key": "app/network-snapshot.json",
+  "web_subnet_cidr": "10.0.1.0/24",
+  "expected_role": "p08-app-role",
+  "allowed_ports": [22, 5000],
+  "port": 5000,
+  "db_path": "/var/lib/p08/checks.db"
+}

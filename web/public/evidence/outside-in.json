@@ -1,0 +1,16 @@
+{
+  "generated_at": "2026-12-21T00:00:00Z",
+  "target": "WEB_PUBLIC_IP",
+  "sample": true,
+  "results": [
+    { "name": "Website on port 80", "expected": "HTTP 200", "observed": "HTTP 200", "status": "PASS" },
+    { "name": "SSH (22) from the internet", "expected": "Timed out", "observed": "timed out after 5 s", "status": "PASS" },
+    { "name": "App port 5000 on the public IP", "expected": "Timed out", "observed": "timed out after 5 s", "status": "PASS" },
+    { "name": "Database port 3306 on the public IP", "expected": "Timed out", "observed": "timed out after 5 s", "status": "PASS" },
+    { "name": "API through Nginx (/api/health)", "expected": "HTTP 200", "observed": "HTTP 200", "status": "PASS" },
+    { "name": "Disallowed method (DELETE /api/status)", "expected": "HTTP 403 or 405", "observed": "HTTP 403", "status": "PASS" },
+    { "name": "Rate limit on /api/checks/run", "expected": "HTTP 429 on rapid calls", "observed": "HTTP 429", "status": "PASS" },
+    { "name": "Security headers present", "expected": "5 of 5", "observed": "5 of 5", "status": "PASS" },
+    { "name": "Server version hidden", "expected": "No version in Server header", "observed": "nginx", "status": "PASS" }
+  ]
+}

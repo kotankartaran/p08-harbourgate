@@ -1,0 +1,19 @@
+#!/bin/bash
+# Set or change the aisstream.io API key for the AIS relay (input is hidden).
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "Run with sudo"; exit 1; }
+install -d -m 700 /etc/p08
+read -rsp "Paste your aisstream.io API key (hidden; press Enter alone for demo mode): " KEY
+echo
+umask 077
+if [ -n "$KEY" ]; then
+  printf 'AISSTREAM_API_KEY=%s\n' "$KEY" > /etc/p08/ais.env
+  echo "Key saved to /etc/p08/ais.env (readable by root only)."
+else
+  printf 'AIS_DEMO=1\n' > /etc/p08/ais.env
+  echo "No key: the relay will serve clearly-labelled simulated ships."
+fi
+unset KEY
+if [ "${1:-}" != "--no-restart" ]; then
+  systemctl restart p08-ais && echo "Relay restarted."
+fi

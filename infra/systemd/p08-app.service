@@ -1,0 +1,29 @@
+# Project 08 - app tier service (p08-app, private subnet)
+[Unit]
+Description=Project 08 private app tier (port 5000)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=p08
+Group=p08
+WorkingDirectory=/opt/p08
+Environment=HOME=/var/lib/p08
+ExecStart=/usr/bin/python3 /opt/p08/app.py
+Restart=on-failure
+RestartSec=3
+
+# Sandboxing: the service can only write to its own data folder
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/p08
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

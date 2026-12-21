@@ -1,0 +1,10 @@
+HarbourGate v4: live ships (AIS) + the v3 interactive hero
+
+1. Copy into your project (keeps your components and your sfx clip):
+     cd ~/Downloads
+     unzip -o harbourgate-v4.zip
+     cp -R harbourgate-v4/ ~/Desktop/p08-cloud-network-blueprint/
+
+2. Follow ais-relay/AIS-SETUP.md:
+     A. try it on your Mac (demo mode works without a key)
+     B. deploy to AWS
