@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live AIS map · India (VesselFinder)</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #050b15; color: #cbd5e1; font: 13px system-ui, sans-serif; }
+  #fallback { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; }
+  #fallback a { color: #fcd34d; }
+</style>
+</head>
+<body>
+<!--
+  Third-party live map, isolated on its own page: Nginx gives /embed/ a policy that
+  allows only VesselFinder scripts and frames, and lets only our own site frame it.
+  Settings below: centre on India, zoom to show both coasts.
+-->
+<div id="fallback">Loading the live VesselFinder map…<br><br>If nothing appears, open it directly:
+  <a href="https://www.vesselfinder.com/" target="_blank" rel="noopener noreferrer">vesselfinder.com</a> and zoom to India.</div>
+<script>
+  var width = "100%";
+  var height = String(Math.max(400, window.innerHeight));
+  var latitude = "16.5";
+  var longitude = "79.0";
+  var zoom = "5";
+  var names = false;
+  var show_track = false;
+</script>
+<script src="https://www.vesselfinder.com/aismap.js"></script>
+<script>
+  // the map script writes its own frame; hide the fallback text once it has
+  setTimeout(function () {
+    if (document.querySelector("iframe")) document.getElementById("fallback").style.display = "none";
+  }, 1500);
+</script>
+</body>
+</html>

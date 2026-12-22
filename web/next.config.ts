@@ -30,6 +30,7 @@ const nextConfig: NextConfig = {
           return [
             // live ships come from the AIS relay (web tier), everything else from the app tier
             { source: "/api/ais", destination: `${devAis}/ais` },
+            { source: "/api/gate/:path*", destination: `${devAis}/:path*` },
             { source: "/api/:path*", destination: `${devApi}/:path*` },
           ];
         },

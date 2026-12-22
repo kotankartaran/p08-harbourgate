@@ -49,7 +49,7 @@ export default function HarbourPage() {
         wide
         eyebrow="05 · Live data"
         title="Real ships, right now"
-        subtitle="Live AIS positions of vessels around Sydney, where our servers run. The feed is fetched only by the public gatehouse; the private clearance engine still has no route to the internet."
+        subtitle="Real ships streaming live from Norway's and Finland's open AIS networks, plus Sydney, where our servers run, and six Indian ports. Port calls, ETAs and indicators are worked out live by the public gatehouse; the private clearance engine still has no route to the internet."
       >
         <LiveVessels />
       </Section>

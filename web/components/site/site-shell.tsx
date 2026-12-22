@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { IconAnchor, IconRadar2, IconContainer, IconFileSearch, IconUsersGroup, IconBuildingLighthouse } from "@tabler/icons-react";
+import { IconAnchor, IconRadar2, IconContainer, IconFileSearch, IconUsersGroup, IconBuildingLighthouse, IconActivityHeartbeat, IconMapPin } from "@tabler/icons-react";
+import { LiveTicker } from "@/components/site/live-ticker";
 import { FloatingDock } from "@/components/ui/floating-dock";
 import { ThemeToggle } from "@/components/site/theme-toggle";
 import { NAV, PROJECT, REGION } from "@/lib/project";
@@ -11,6 +12,8 @@ import { cn } from "@/lib/utils";
 const ICONS: Record<string, React.ReactNode> = {
   "/": <IconAnchor className="h-full w-full text-neutral-600 dark:text-neutral-300" />,
   "/console": <IconRadar2 className="h-full w-full text-neutral-600 dark:text-neutral-300" />,
+  "/live": <IconActivityHeartbeat className="h-full w-full text-neutral-600 dark:text-neutral-300" />,
+  "/india": <IconMapPin className="h-full w-full text-neutral-600 dark:text-neutral-300" />,
   "/config": <IconContainer className="h-full w-full text-neutral-600 dark:text-neutral-300" />,
   "/evidence": <IconFileSearch className="h-full w-full text-neutral-600 dark:text-neutral-300" />,
   "/team": <IconUsersGroup className="h-full w-full text-neutral-600 dark:text-neutral-300" />,
@@ -33,11 +36,11 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
               <IconBuildingLighthouse size={16} stroke={1.75} />
             </span>
             <span className="text-[15px] font-semibold tracking-tight">{PROJECT.brand}</span>
-            <span className="hidden rounded border border-neutral-900/10 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-neutral-500 md:inline dark:border-white/15">
+            <span className="hidden whitespace-nowrap rounded border border-neutral-900/10 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-neutral-500 md:inline dark:border-white/15">
               {PROJECT.code}
             </span>
           </Link>
-          <nav className="ml-auto hidden h-full items-center gap-7 lg:flex" aria-label="Main">
+          <nav className="ml-auto hidden h-full items-center gap-6 xl:flex" aria-label="Main">
             {NAV.map((n) => {
               const active = isActive(pathname, n.href);
               return (
@@ -45,7 +48,7 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
                   key={n.href}
                   href={n.href}
                   className={cn(
-                    "relative flex h-full items-center text-sm transition",
+                    "relative flex h-full items-center whitespace-nowrap text-sm transition",
                     active ? "text-neutral-950 dark:text-white" : "text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white",
                   )}
                 >
@@ -55,19 +58,20 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
               );
             })}
           </nav>
-          <div className="ml-auto flex items-center gap-3 lg:ml-0">
+          <div className="ml-auto flex items-center gap-3 xl:ml-0">
             <Link
               href="/console"
-              className="hidden rounded-md bg-neutral-900 px-3.5 py-1.5 text-sm font-medium text-white transition hover:bg-neutral-700 sm:inline-flex dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200"
+              className="hidden shrink-0 rounded-md bg-neutral-900 px-3.5 py-1.5 text-sm font-medium text-white transition hover:bg-neutral-700 sm:inline-flex dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200"
             >
               Run inspection
             </Link>
             <ThemeToggle />
           </div>
         </div>
+        <LiveTicker />
       </header>
 
-      <main className="flex-1 pb-24 lg:pb-0">{children}</main>
+      <main className="flex-1 pb-24 xl:pb-0">{children}</main>
 
       <footer className="border-t border-neutral-900/10 dark:border-white/10">
         <div className="mx-auto grid max-w-7xl gap-10 px-6 py-14 md:grid-cols-[1.4fr_1fr_1fr] md:px-10">
@@ -105,7 +109,7 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
         <div className="border-t border-neutral-900/10 px-6 py-5 text-center text-xs text-neutral-500 dark:border-white/10">{PROJECT.college}</div>
       </footer>
 
-      <div className="fixed inset-x-0 bottom-4 z-40 flex justify-center lg:hidden">
+      <div className="fixed inset-x-0 bottom-4 z-40 flex justify-center xl:hidden">
         <FloatingDock
           items={NAV.map((n) => ({ title: n.title, href: n.href, icon: ICONS[n.href] }))}
           mobileClassName="fixed bottom-4 right-4"

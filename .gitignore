@@ -1,15 +1,15 @@
-# dependencies and builds
 node_modules/
 web/.next/
 web/out/
+web/next-env.d.ts
 *.tar.gz
-*.zip
-
-# local data and secrets
+tests/results/
 app-tier/checks.db
-*.env
-.env*
-**/ais.env
-
-# macOS
+app-tier/__pycache__/
 .DS_Store
+.env*
+*.pem
+web/AGENTS.md
+*.db
+__pycache__/
+ais-relay/*.env

@@ -101,6 +101,21 @@ server=$(echo "$headers" | grep '^server:' | cut -d' ' -f2- | tr -d '\r')
 echo "$server" | grep -q '[0-9]' && s=FAIL || s=PASS
 record "Server version hidden" "No version in Server header" "${server:-not sent}" "$s"
 
+# 10. Event ingest cannot be reached from the internet (only the gatehouse, inside the VPC)
+code=$(http_code -X POST -H "Content-Type: application/json" -H "X-P08-Source: gatehouse" -d '{"events":[]}' "${BASE}/api/events/ingest")
+case "$code" in 403|405) s=PASS;; *) s=FAIL;; esac
+record "Event ingest blocked from internet" "HTTP 403 or 405" "HTTP ${code}" "$s"
+
+# 11. Live event stream is served (Server-Sent Events through Nginx)
+ctype=$(curl -s -o /dev/null -m 5 -w "%{content_type}" "${BASE}/api/events/stream" 2>/dev/null)
+echo "$ctype" | grep -q "text/event-stream" && s=PASS || s=FAIL
+record "Live event stream (/api/events/stream)" "text/event-stream" "${ctype:-no answer}" "$s"
+
+# 12. Gatehouse relay answers (ships, ports, threat feed)
+code=$(http_code "${BASE}/api/gate/ports")
+[ "$code" = "200" ] && s=PASS || s=FAIL
+record "Gatehouse relay (/api/gate/ports)" "HTTP 200" "HTTP ${code}" "$s"
+
 cat > "$OUT" <<JSON
 {
   "generated_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",

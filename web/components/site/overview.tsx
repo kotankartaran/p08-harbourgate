@@ -74,7 +74,7 @@ export function Hero() {
   }, []);
 
   return (
-    <section className="relative isolate h-[calc(100svh-3.5rem)] min-h-[680px] overflow-hidden bg-[#0a111c] text-neutral-900 dark:text-white">
+    <section className="relative isolate h-[calc(100svh-5.5rem)] min-h-[680px] overflow-hidden bg-[#0a111c] text-neutral-900 dark:text-white">
       {/* gradient fallback while WebGL loads */}
       <div className="absolute inset-0 -z-20 bg-gradient-to-b from-[#bcd0e2] to-[#e8edf1] dark:from-[#01040b] dark:to-[#0a111c]" />
       {mounted && (
@@ -179,7 +179,7 @@ export function Hero() {
             </button>
           </div>
           <div className="mt-2 flex items-center justify-between rounded-xl bg-white/5 px-3 py-2 font-mono text-[11px] text-white/60">
-            <span>Smugglers seized</span>
+            <span>Attacks blocked</span>
             <span className="text-base font-semibold tabular-nums text-red-400">{seized}</span>
           </div>
           {lens && (
@@ -203,7 +203,7 @@ export function Hero() {
             className="pointer-events-none absolute left-1/2 top-[42%] z-20 -translate-x-1/2 text-center md:left-[58%]"
           >
             <div className="rounded-lg border-4 border-red-500 bg-black/70 px-8 py-4 shadow-[0_0_80px_rgb(239_68_68/0.55)] backdrop-blur">
-              <p className="text-4xl font-black uppercase tracking-[0.15em] text-red-500 md:text-6xl">Seized</p>
+              <p className="text-4xl font-black uppercase tracking-[0.15em] text-red-500 md:text-6xl">Blocked</p>
               <p className="mt-1 font-mono text-xs uppercase tracking-[0.2em] text-white/80">Stopped at checkpoint p08-sg-app</p>
             </div>
           </motion.div>

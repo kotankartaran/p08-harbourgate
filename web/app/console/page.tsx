@@ -4,6 +4,7 @@ import { ChecksConsole } from "@/components/site/checks-console";
 import { BrowserTest } from "@/components/site/browser-test";
 import { LiveStatus } from "@/components/site/live-status";
 import { Card } from "@/components/site/section";
+import { ComplianceTimeline } from "@/components/site/compliance-timeline";
 
 export const metadata: Metadata = { title: "Control tower · HarbourGate" };
 
@@ -21,6 +22,7 @@ export default function ConsolePage() {
             <LiveStatus />
           </Card>
           <ChecksConsole />
+          <ComplianceTimeline />
           <BrowserTest />
         </div>
       </Section>

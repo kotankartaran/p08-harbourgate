@@ -1,5 +1,9 @@
 # Live ships (AIS): setup guide
 
+> **Update (real-time upgrade):** the relay is now the *gatehouse*: Sydney + 6 Indian ports, port calls, ETAs,
+> anomaly indicators, sea conditions and the live threat feed. For the full step-by-step deploy, follow
+> **`DEPLOY-REALTIME.md`** in the project root. The steps below still work and are kept for reference.
+
 The website's **"Real ships, right now"** section shows live AIS positions around Sydney.
 The data path keeps the zero-egress design intact:
 
@@ -85,7 +89,8 @@ aws s3 cp s3://p08-config-kotankartaran/ops/p08-site.tar.gz /tmp/ --region ap-so
 | Change or set the key | `sudo p08-ais-key` |
 | Relay status / logs | `systemctl status p08-ais` · `journalctl -u p08-ais -n 50` |
 | Restart | `sudo systemctl restart p08-ais` |
-| Remove the Nginx route | `sudo cp /etc/nginx/nginx.conf.before-ais /etc/nginx/nginx.conf && sudo systemctl reload nginx` |
+| Undo the Nginx change | `sudo ls /etc/nginx/nginx.conf.before-gatehouse-*` then copy that file back to `/etc/nginx/nginx.conf` and `sudo systemctl reload nginx` |
+| AIS coverage per port (on your Mac) | `python3 ais_relay.py --coverage-test 10` |
 
 ## Security notes (for the report)
 

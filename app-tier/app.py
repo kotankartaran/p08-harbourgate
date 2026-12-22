@@ -16,6 +16,14 @@ Endpoints
   GET  /checks/latest   results of the most recent run
   GET  /checks/history  last 20 runs (time, passed, failed)
   GET  /config          the AWS export (network-snapshot.json) read from S3
+  GET  /compliance      continuous-compliance summary (checks run every 5 min)
+  GET  /events          recent live events (?after=<id>&kind=<kind>&limit=<n>)
+  GET  /events/stream   the same events pushed live (Server-Sent Events)
+  POST /events/ingest   events from the gatehouse on the web server (never via Nginx)
+
+The 9 checks also run on their own every 5 minutes ("drift detection"): if a
+security group or role is ever loosened, the next run fails and the website
+shows a red alert within minutes.
 """
 
 from __future__ import annotations
@@ -50,6 +58,8 @@ def load_config() -> dict:
         "allowed_ports": [22, 5000],
         "port": 5000,
         "db_path": "/var/lib/p08/checks.db",
+        "schedule_s": 300,
+        "ingest_allow": [],
     }
     try:
         with open(os.path.join(BASE_DIR, "config.json"), encoding="utf-8") as f:
@@ -61,6 +71,12 @@ def load_config() -> dict:
         env = os.environ.get(f"P08_{key.upper()}")
         if env:
             defaults[key] = env
+    if os.environ.get("P08_SCHEDULE_S"):
+        defaults["schedule_s"] = int(os.environ["P08_SCHEDULE_S"])
+    if os.environ.get("P08_INGEST_ALLOW"):  # local testing only, e.g. 127.0.0.0/8
+        defaults["ingest_allow"] = [c.strip() for c in os.environ["P08_INGEST_ALLOW"].split(",") if c.strip()]
+    if not defaults["ingest_allow"]:
+        defaults["ingest_allow"] = [defaults["web_subnet_cidr"]]
     return defaults
 
 
@@ -144,6 +160,36 @@ def short(text: str, limit: int = 160) -> str:
 # --------------------------------------------------------------------------
 # The nine checks. Each returns (passed: bool, evidence: str).
 # --------------------------------------------------------------------------
+
+RECENT_CLIENTS: dict[str, float] = {}
+
+
+def note_client(ip: str) -> None:
+    RECENT_CLIENTS[ip] = time.time()
+    if len(RECENT_CLIENTS) > 500:
+        cutoff = time.time() - 3600
+        for k in [k for k, v in RECENT_CLIENTS.items() if v < cutoff]:
+            RECENT_CLIENTS.pop(k, None)
+
+
+def check_reached_via_web_recent() -> tuple[bool, str]:
+    """Scheduled runs have no caller, so check every source that connected in the last 15 minutes."""
+    net = ipaddress.ip_network(CFG["web_subnet_cidr"])
+    cutoff = time.time() - 900
+    sources = sorted(ip for ip, t in list(RECENT_CLIENTS.items()) if t >= cutoff and not ip.startswith("127."))
+    if not sources:
+        return False, "no inbound connections in the last 15 min to verify"
+    outside = []
+    for ip in sources:
+        try:
+            if ipaddress.ip_address(ip) not in net:
+                outside.append(ip)
+        except ValueError:
+            outside.append(ip)
+    if outside:
+        return False, f"connections from outside the web subnet: {', '.join(outside[:3])}"
+    return True, f"all {len(sources)} source(s) in the last 15 min are in {net}: {', '.join(sources[:3])}"
+
 
 def check_reached_via_web(client_ip: str) -> tuple[bool, str]:
     net = ipaddress.ip_network(CFG["web_subnet_cidr"])
@@ -293,14 +339,18 @@ CHECKS = [
 ]
 
 
-def run_checks(client_ip: str) -> dict:
+def run_checks(client_ip: str | None, source: str = "manual") -> dict:
+    """client_ip is None for scheduled runs."""
     started = now_iso()
 
     def one(item):
         cid, name, proves, fn = item
         t0 = time.monotonic()
         try:
-            passed, evidence = check_reached_via_web(client_ip) if fn is None else fn()
+            if fn is None:
+                passed, evidence = check_reached_via_web_recent() if client_ip is None else check_reached_via_web(client_ip)
+            else:
+                passed, evidence = fn()
         except Exception as e:  # a crashing check is a FAIL, never hidden
             passed, evidence = False, f"check error: {e}"
         return {
@@ -322,10 +372,30 @@ def run_checks(client_ip: str) -> dict:
         "finished": now_iso(),
         "passed": passed,
         "failed": len(results) - passed,
+        "source": source,
         "results": results,
     }
+    prev = latest_run()
     save_run(run)
+    compliance_event(run, prev)
     return run
+
+
+def compliance_event(run: dict, prev: dict | None) -> None:
+    failed = [r["name"] for r in run["results"] if r["status"] == "FAIL"]
+    total = run["passed"] + run["failed"]
+    was_ok = prev is not None and prev.get("failed", 1) == 0
+    label = "Scheduled" if run["source"] == "scheduled" else "Manual"
+    if not failed:
+        title = f"{label} compliance run: {run['passed']}/{total} passed"
+        if prev is not None and not was_ok:
+            title = f"Compliance restored: {run['passed']}/{total} passed"
+        add_event({"kind": "compliance", "severity": "info", "title": title, "detail": f"run {run['run_id']}",
+                   "data": {"run_id": run["run_id"], "passed": run["passed"], "failed": 0, "source": run["source"]}})
+    else:
+        title = ("DRIFT DETECTED: " if was_ok else "Compliance failing: ") + f"{len(failed)} of {total} checks failed"
+        add_event({"kind": "alert", "severity": "high", "title": title, "detail": "; ".join(failed)[:300],
+                   "data": {"run_id": run["run_id"], "passed": run["passed"], "failed": run["failed"], "source": run["source"], "checks": failed}})
 
 
 # --------------------------------------------------------------------------
@@ -346,21 +416,34 @@ def db_path() -> str:
 DB = db_path()
 
 
+_SCHEMA_READY = threading.Event()
+
+
 def db() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB, timeout=5)
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS runs (run_id TEXT PRIMARY KEY, time TEXT, passed INT, failed INT, body TEXT)"
-    )
+    conn = sqlite3.connect(DB, timeout=10)
+    if not _SCHEMA_READY.is_set():
+        conn.execute("CREATE TABLE IF NOT EXISTS runs (run_id TEXT PRIMARY KEY, time TEXT, passed INT, failed INT, body TEXT)")
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(runs)")}
+        if "source" not in cols:  # upgrade yesterday's table in place
+            conn.execute("ALTER TABLE runs ADD COLUMN source TEXT DEFAULT 'manual'")
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT UNIQUE, ts REAL, kind TEXT, "
+            "severity TEXT, region TEXT, port TEXT, mmsi INTEGER, title TEXT, detail TEXT, data TEXT, demo INT, origin TEXT)"
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS events_kind ON events (kind, id)")
+        conn.commit()
+        _SCHEMA_READY.set()
     return conn
 
 
 def save_run(run: dict) -> None:
     with db() as conn:
         conn.execute(
-            "INSERT INTO runs VALUES (?, ?, ?, ?, ?)",
-            (run["run_id"], run["started"], run["passed"], run["failed"], json.dumps(run)),
+            "INSERT INTO runs (run_id, time, passed, failed, body, source) VALUES (?, ?, ?, ?, ?, ?)",
+            (run["run_id"], run["started"], run["passed"], run["failed"], json.dumps(run), run.get("source", "manual")),
         )
-        conn.execute("DELETE FROM runs WHERE run_id NOT IN (SELECT run_id FROM runs ORDER BY time DESC LIMIT 200)")
+        # keep one week of 5-minute runs
+        conn.execute("DELETE FROM runs WHERE run_id NOT IN (SELECT run_id FROM runs ORDER BY time DESC LIMIT 2100)")
 
 
 def latest_run() -> dict | None:
@@ -371,8 +454,158 @@ def latest_run() -> dict | None:
 
 def history() -> list[dict]:
     with db() as conn:
-        rows = conn.execute("SELECT run_id, time, passed, failed FROM runs ORDER BY time DESC LIMIT 20").fetchall()
-    return [{"run_id": r[0], "time": r[1], "passed": r[2], "failed": r[3]} for r in rows]
+        rows = conn.execute("SELECT run_id, time, passed, failed, source FROM runs ORDER BY time DESC LIMIT 20").fetchall()
+    return [{"run_id": r[0], "time": r[1], "passed": r[2], "failed": r[3], "source": r[4] or "manual"} for r in rows]
+
+
+def compliance_summary() -> dict:
+    since = datetime.fromtimestamp(time.time() - 86400, timezone.utc).isoformat(timespec="seconds")
+    with db() as conn:
+        rows = conn.execute("SELECT run_id, time, passed, failed, source FROM runs WHERE time >= ? ORDER BY time DESC", (since,)).fetchall()
+        last_fail = conn.execute("SELECT time, body FROM runs WHERE failed > 0 ORDER BY time DESC LIMIT 1").fetchone()
+        last_ok = conn.execute("SELECT time FROM runs WHERE failed = 0 ORDER BY time DESC LIMIT 1").fetchone()
+    streak, streak_since = 0, None
+    for r in rows:
+        if r[3] != 0:
+            break
+        streak, streak_since = streak + 1, r[1]
+    failure = None
+    if last_fail:
+        try:
+            body = json.loads(last_fail[1])
+            failure = {"time": last_fail[0], "checks": [x["name"] for x in body["results"] if x["status"] == "FAIL"]}
+        except (ValueError, KeyError):
+            failure = {"time": last_fail[0], "checks": []}
+    current = None if not rows else ("pass" if rows[0][3] == 0 else "fail")
+    return {
+        "interval_s": CFG["schedule_s"],
+        "window_hours": 24,
+        "runs_24h": len(rows),
+        "passed_24h": sum(1 for r in rows if r[3] == 0),
+        "scheduled_24h": sum(1 for r in rows if (r[4] or "manual") == "scheduled"),
+        "current": current,
+        "last_run": None if not rows else {"run_id": rows[0][0], "time": rows[0][1], "passed": rows[0][2], "failed": rows[0][3], "source": rows[0][4] or "manual"},
+        "streak_runs": streak,
+        "streak_since": streak_since,
+        "last_pass": last_ok[0] if last_ok else None,
+        "last_failure": failure,
+        "series": [{"time": r[1], "passed": r[2], "failed": r[3], "source": r[4] or "manual"} for r in reversed(rows[:96])],
+        "next_run_in_s": max(0, int(SCHEDULE["next"] - time.time())) if SCHEDULE["next"] else None,
+    }
+
+
+# --------------------------------------------------------------------------
+# Live events (store + Server-Sent Events)
+# --------------------------------------------------------------------------
+
+EV_COND = threading.Condition()
+EV_LAST = [0]
+SSE_CLIENTS = [0]
+SSE_MAX = 40
+KINDS = {"arrival", "departure", "anomaly", "resume", "threat", "sea", "coverage", "system", "compliance", "alert"}
+SEVERITIES = {"info", "low", "medium", "high"}
+REGIONS_OK = {"sydney", "india", "norway", "baltic"}
+
+
+def _clip(v, n: int):
+    return None if v is None else str(v)[:n]
+
+
+def add_event(ev: dict, origin: str = "app") -> int | None:
+    """Store one event; returns its id (None if it was a duplicate or invalid)."""
+    kind = ev.get("kind")
+    if kind not in KINDS:
+        return None
+    ts = ev.get("ts")
+    try:
+        ts = float(ts)
+        if abs(ts - time.time()) > 86400:
+            ts = time.time()
+    except (TypeError, ValueError):
+        ts = time.time()
+    data = ev.get("data") if isinstance(ev.get("data"), dict) else {}
+    data_json = json.dumps(data)[:2000]
+    try:
+        mmsi = int(ev["mmsi"]) if ev.get("mmsi") is not None else None
+    except (TypeError, ValueError):
+        mmsi = None
+    row = (
+        _clip(ev.get("uid") or uuid.uuid4().hex[:16], 32), ts, kind,
+        ev.get("severity") if ev.get("severity") in SEVERITIES else "info",
+        ev.get("region") if ev.get("region") in REGIONS_OK else None,
+        _clip(ev.get("port"), 16), mmsi, _clip(ev.get("title"), 140) or kind, _clip(ev.get("detail"), 300) or "",
+        data_json, 1 if ev.get("demo") else 0, origin,
+    )
+    with db() as conn:
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO events (uid, ts, kind, severity, region, port, mmsi, title, detail, data, demo, origin) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", row)
+        new_id = cur.lastrowid if cur.rowcount else None
+        if new_id and new_id % 200 == 0:
+            conn.execute("DELETE FROM events WHERE id <= ?", (new_id - 5000,))
+    if new_id:
+        with EV_COND:
+            EV_LAST[0] = max(EV_LAST[0], new_id)
+            EV_COND.notify_all()
+    return new_id
+
+
+def _event_row(r) -> dict:
+    try:
+        data = json.loads(r[10] or "{}")
+    except ValueError:
+        data = {}
+    return {"id": r[0], "uid": r[1], "ts": r[2], "kind": r[3], "severity": r[4], "region": r[5], "port": r[6], "mmsi": r[7],
+            "title": r[8], "detail": r[9], "data": data, "demo": bool(r[11]), "origin": r[12]}
+
+
+def list_events(after: int = 0, kind: str | None = None, limit: int = 50) -> list[dict]:
+    limit = max(1, min(limit, 200))
+    q = "SELECT id, uid, ts, kind, severity, region, port, mmsi, title, detail, data, demo, origin FROM events WHERE id > ?"
+    args: list = [after]
+    if kind:
+        kinds = [k for k in kind.split(",") if k in KINDS]
+        if kinds:
+            q += f" AND kind IN ({','.join('?' * len(kinds))})"
+            args += kinds
+    if after:
+        q += " ORDER BY id ASC LIMIT ?"
+    else:
+        q += " ORDER BY id DESC LIMIT ?"
+    args.append(limit)
+    with db() as conn:
+        rows = conn.execute(q, args).fetchall()
+    out = [_event_row(r) for r in rows]
+    return out if after else list(reversed(out))
+
+
+def event_counts() -> dict:
+    with db() as conn:
+        rows = conn.execute("SELECT kind, COUNT(*) FROM events WHERE ts >= ? GROUP BY kind", (time.time() - 86400,)).fetchall()
+    return {k: n for k, n in rows}
+
+
+# --------------------------------------------------------------------------
+# Scheduler: the nine checks every 5 minutes (drift detection)
+# --------------------------------------------------------------------------
+
+SCHEDULE = {"next": 0.0}
+
+
+def scheduler_forever() -> None:
+    interval = max(60, int(CFG["schedule_s"]))
+    SCHEDULE["next"] = time.time() + 20
+    while True:
+        time.sleep(max(1.0, SCHEDULE["next"] - time.time()))
+        SCHEDULE["next"] = time.time() + interval
+        if not RUN_LOCK.acquire(blocking=False):
+            continue  # a manual run is in progress; it counts too
+        try:
+            run_checks(None, "scheduled")
+        except Exception as e:  # noqa: BLE001 - never let the scheduler die
+            print(f"{now_iso()} scheduled run error: {e}", flush=True)
+        finally:
+            RUN_LOCK.release()
 
 
 # --------------------------------------------------------------------------
@@ -422,8 +655,93 @@ class Handler(BaseHTTPRequestHandler):
     def _path(self) -> str:
         return self.path.split("?", 1)[0].rstrip("/") or "/"
 
+    def _query(self) -> dict:
+        from urllib.parse import parse_qs
+        return {k: v[0] for k, v in parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "").items()}
+
+    def _int(self, q: dict, key: str, default: int) -> int:
+        try:
+            return int(q.get(key, default))
+        except ValueError:
+            return default
+
+    def _stream_events(self) -> None:
+        if SSE_CLIENTS[0] >= SSE_MAX:
+            return self._send(503, {"error": "too many live viewers, try again shortly"})
+        SSE_CLIENTS[0] += 1
+        try:
+            q = self._query()
+            last = self._int(q, "after", 0)
+            hdr = self.headers.get("Last-Event-ID")
+            if hdr and hdr.isdigit():
+                last = int(hdr)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store, no-transform")
+            self.send_header("X-Accel-Buffering", "no")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            backlog = list_events(after=last, limit=50) if last else list_events(limit=25)
+            self.wfile.write(b"retry: 5000\n\n")
+            for ev in backlog:
+                self.wfile.write(f"id: {ev['id']}\ndata: {json.dumps(ev)}\n\n".encode())
+                last = max(last, ev["id"])
+            self.wfile.flush()
+            opened = time.time()
+            while time.time() - opened < 3000:  # browsers reconnect by themselves after this
+                with EV_COND:
+                    EV_COND.wait_for(lambda: EV_LAST[0] > last, timeout=15)
+                new = list_events(after=last, limit=100) if EV_LAST[0] > last else []
+                if new:
+                    for ev in new:
+                        self.wfile.write(f"id: {ev['id']}\ndata: {json.dumps(ev)}\n\n".encode())
+                        last = ev["id"]
+                else:
+                    self.wfile.write(b": keep-alive\n\n")
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+        finally:
+            SSE_CLIENTS[0] -= 1
+
+    def _ingest(self) -> None:
+        # Only the gatehouse process on the web server, connecting directly (Nginx marks proxied requests).
+        src = self.client_address[0]
+        allowed = False
+        for cidr in CFG["ingest_allow"]:
+            try:
+                allowed = allowed or ipaddress.ip_address(src) in ipaddress.ip_network(cidr)
+            except ValueError:
+                continue
+        if not allowed or self.headers.get("X-P08-Via") or self.headers.get("X-P08-Source") != "gatehouse":
+            return self._send(403, {"error": "ingest is only accepted from the gatehouse on the web tier"})
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            n = 0
+        if n <= 0 or n > 512 * 1024:
+            return self._send(413, {"error": "body missing or too large"})
+        try:
+            body = json.loads(self.rfile.read(n).decode("utf-8"))
+            events = body.get("events", []) if isinstance(body, dict) else []
+        except (ValueError, UnicodeDecodeError):
+            return self._send(400, {"error": "invalid JSON"})
+        stored = 0
+        for ev in events[:200]:
+            if isinstance(ev, dict) and ev.get("kind") not in ("compliance", "alert") and add_event(ev, origin="gatehouse"):
+                stored += 1
+        return self._send(200, {"stored": stored, "received": min(len(events), 200)})
+
     def do_GET(self):
+        note_client(self.client_address[0])
         path = self._path()
+        if path == "/events/stream":
+            return self._stream_events()
+        if path == "/events":
+            q = self._query()
+            return self._send(200, {"events": list_events(self._int(q, "after", 0), q.get("kind"), self._int(q, "limit", 50)), "counts_24h": event_counts()})
+        if path == "/compliance":
+            return self._send(200, compliance_summary())
         if path == "/health":
             return self._send(200, "ok\n", "text/plain")
         if path == "/status":
@@ -439,6 +757,9 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(404, {"error": "not found"})
 
     def do_POST(self):
+        note_client(self.client_address[0])
+        if self._path() == "/events/ingest":
+            return self._ingest()
         if self._path() != "/checks/run":
             return self._send(404, {"error": "not found"})
         if not RUN_LOCK.acquire(blocking=False):
@@ -459,8 +780,16 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
     port = int(os.environ.get("P08_PORT", CFG["port"]))
-    print(f"p08-app listening on 0.0.0.0:{port} (db: {DB}, bucket: {CFG['bucket'] or 'NOT SET'})", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
+    with db() as conn:  # create / upgrade tables before serving
+        row = conn.execute("SELECT MAX(id) FROM events").fetchone()
+        EV_LAST[0] = row[0] or 0
+    if CFG["schedule_s"] > 0:
+        threading.Thread(target=scheduler_forever, daemon=True).start()
+    print(f"p08-app listening on 0.0.0.0:{port} (db: {DB}, bucket: {CFG['bucket'] or 'NOT SET'}, "
+          f"checks every {CFG['schedule_s']} s)", flush=True)
+    server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    server.daemon_threads = True
+    server.serve_forever()
 
 
 if __name__ == "__main__":

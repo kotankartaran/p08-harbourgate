@@ -269,7 +269,7 @@ export function NetworkSimulation({ live, className = "" }: { live?: LiveResults
             ✓ Cleared {allowedCount}
           </span>
           <span className="rounded-full bg-rose-100 px-3 py-1 font-mono text-rose-800 dark:bg-rose-500/10 dark:text-rose-300">
-            ✕ Seized {blockedCount}
+            ✕ Blocked {blockedCount}
           </span>
         </div>
       </div>
@@ -399,7 +399,7 @@ export function NetworkSimulation({ live, className = "" }: { live?: LiveResults
                   <motion.li key={e.key} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} className="flex gap-2">
                     <span className="shrink-0 text-neutral-500">{e.time}</span>
                     <span className={`shrink-0 ${e.scenario.allowed ? "text-emerald-400" : "text-rose-400"}`}>
-                      {e.scenario.allowed ? "CLEAR" : "SEIZE"}
+                      {e.scenario.allowed ? "CLEAR" : "BLOCK"}
                     </span>
                     <span className="truncate text-neutral-200">{e.scenario.title}</span>
                   </motion.li>
@@ -420,7 +420,7 @@ export function NetworkSimulation({ live, className = "" }: { live?: LiveResults
         <button
           onClick={sound.toggle}
           aria-pressed={sound.on}
-          title="Plays the 'Seize the ship' clip whenever cargo is seized"
+          title="Plays the 'Seize the ship' clip whenever cargo is blocked"
           className={`rounded-lg border px-3 py-2 text-sm ${sound.on ? "border-amber-400/60 bg-amber-400/10 text-amber-300" : "border-white/15 text-neutral-300 hover:bg-white/5"}`}
         >
           {sound.on ? "🔊 Sound on" : "🔇 Sound off"}

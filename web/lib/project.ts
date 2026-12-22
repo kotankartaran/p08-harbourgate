@@ -35,6 +35,8 @@ export const TEAM = [
 export const NAV = [
   { title: "Harbour", href: "/" },
   { title: "Control tower", href: "/console" },
+  { title: "Watch floor", href: "/live" },
+  { title: "India", href: "/india" },
   { title: "Manifest", href: "/config" },
   { title: "Inspection log", href: "/evidence" },
   { title: "Crew", href: "/team" },

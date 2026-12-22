@@ -9,8 +9,6 @@
     "lint": "eslint"
   },
   "dependencies": {
-    "@react-three/drei": "^10.7.9",
-    "@react-three/fiber": "^9.8.2",
     "@tabler/icons-react": "^3.60.0",
     "clsx": "^2.1.1",
     "dotted-map": "^3.1.0",
